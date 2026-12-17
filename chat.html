@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Room Chat</title>
+  <script src="https://unpkg.com"></script>
+</head>
+<body style="font-family:sans-serif;background:#121212;color:#fff;max-width:480px;margin:20px auto;padding:15px">
+
+  <!-- Password Login Screen -->
+  <div id="gate">
+    <h3>Chat Login</h3>
+    <p id="st">Please type password to join:</p>
+    <input id="pw" type="password" placeholder="Password..." style="padding:8px;width:65%" />
+    <button id="btn" style="padding:8px">Join</button>
+  </div>
+
+  <!-- Main Chat Screen -->
+  <div id="app" style="display:none">
+    <h3 id="title">Chat — #general</h3>
+    <div style="display:flex;gap:6px;margin-bottom:8px">
+      <input id="nm" placeholder="Your name" style="padding:8px;width:45%" />
+      <input id="rm" value="general" placeholder="Room name" style="padding:8px;width:35%" />
+      <button id="sw" style="padding:8px;width:20%">Switch</button>
+    </div>
+    <div id="log" style="height:240px;overflow-y:auto;border:1px solid #444;padding:10px;margin:10px 0;background:#1a1a1a"></div>
+    <div style="display:flex;gap:6px">
+      <input id="msg" placeholder="Type message..." style="padding:8px;flex:1" disabled />
+      <button id="snd" style="padding:8px" disabled>Send</button>
+    </div>
+  </div>
+
+  <script>
+    const PASS = 'chat123';
+    const BASE = 'cb/chat/991/';
+    const me = Math.random().toString(36).slice(2, 7);
+
+    const gate = document.getElementById('gate');
+    const app = document.getElementById('app');
+    const st = document.getElementById('st');
+    const pw = document.getElementById('pw');
+    const title = document.getElementById('title');
+    const logBox = document.getElementById('log');
+    const nm = document.getElementById('nm');
+    const rm = document.getElementById('rm');
+    const sw = document.getElementById('sw');
+    const msg = document.getElementById('msg');
+    const snd = document.getElementById('snd');
+
+    let client = null;
+    let curRoom = 'general';
+
+    const log = (text, color = '#fff') => {
+      const d = document.createElement('div');
+      d.textContent = text;
+      d.style.color = color;
+      d.style.marginBottom = '4px';
+      logBox.appendChild(d);
+      logBox.scrollTop = logBox.scrollHeight;
+    };
+
+    function unlock() {
+      if (pw.value !== PASS) {
+        st.textContent = 'Wrong password. Please try again:';
+        st.style.color = '#ff6b6b';
+        pw.value = '';
+        return;
+      }
+      st.textContent = 'Success!';
+      st.style.color = '#4ade80';
+      setTimeout(() => {
+        gate.style.display = 'none';
+        app.style.display = 'block';
+        startChat();
+      }, 400);
+    }
+
+    document.getElementById('btn').onclick = unlock;
+    pw.onkeydown = (e) => {
+      if (e.key === 'Enter') unlock();
+    };
+
+    function joinRoom(nextRoom) {
+      const clean = nextRoom.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+      if (!clean) return;
+
+      if (client && client.connected) {
+        client.unsubscribe(BASE + curRoom);
+        curRoom = clean;
+        client.subscribe(BASE + curRoom);
+        title.textContent = 'Chat — #' + curRoom;
+        logBox.innerHTML = '';
+        log('Joined room #' + curRoom, '#4ade80');
+        const user = nm.value.trim() || 'User-' + me;
+        client.publish(BASE + curRoom, JSON.stringify({ id: me, u: user, sys: true }));
+      }
+    }
+
+    function startChat() {
+      log('Success! Connecting to server...', '#4ade80');
+      client = mqtt.connect('wss://broker.emqx.io:8084/mqtt');
+
+      client.on('connect', () => {
+        msg.disabled = snd.disabled = false;
+        joinRoom(rm.value || 'general');
+      });
+
+      client.on('message', (t, payload) => {
+        if (t !== BASE + curRoom) return;
+        try {
+          const d = JSON.parse(payload.toString());
+          if (d.id === me) return;
+          if (d.sys) {
+            log('* ' + d.u + ' joined #' + curRoom, '#9ca3af');
+          } else {
+            log(d.u + ': ' + d.m);
+          }
+        } catch (_) {}
+      });
+
+      client.on('error', (e) => {
+        log('Error: ' + e.message, '#ff6b6b');
+      });
+
+      sw.onclick = () => joinRoom(rm.value);
+      rm.onkeydown = (e) => {
+        if (e.key === 'Enter') joinRoom(rm.value);
+      };
+
+      function go() {
+        if (!msg.value) return;
+        const text = msg.value;
+        const user = nm.value.trim() || 'User-' + me;
+        msg.value = '';
+        log('Me (' + user + '): ' + text);
+        client.publish(BASE + curRoom, JSON.stringify({ id: me, u: user, m: text }));
+      }
+
+      snd.onclick = go;
+      msg.onkeydown = (e) => {
+        if (e.key === 'Enter') go();
+      };
+    }
+  </script>
+</body>
+</html>
